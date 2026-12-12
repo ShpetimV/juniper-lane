@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Juniper Lane · A Winter Walk</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--cream:#fff5da;--ink:#172336;--thin:1px solid #fff6e355}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#17223b;color:white;user-select:none;touch-action:none;font:15px 'Segoe UI',Arial,sans-serif}
+#world,#hdr,.layer,#loading{position:fixed;inset:0;width:100%;height:100%}
+#hdr{pointer-events:none}#world{display:block;outline:0}
+#loading{display:grid;place-content:center;justify-items:center;background:radial-gradient(ellipse at bottom,#3a516f,#121c34);z-index:12;transition:opacity 1s;gap:28px;text-align:center}
+#loading .snow{animation:spin 9s infinite linear;width:50px;height:50px}
+@keyframes spin{to{transform:rotate(360deg)}}
+svg{width:22px;height:22px;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.snow{width:29px;height:29px;stroke-width:1.2;color:var(--cream)}
+button,select{font:inherit;color:inherit;cursor:pointer}
+button{background:none;border:none;display:flex;align-items:center;justify-content:center;transition:background .28s,color .28s,transform .28s}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #ffdc9d;outline-offset:4px}
+.layer{pointer-events:none;transition:opacity .65s}
+.layer button{pointer-events:auto}
+#title{background:linear-gradient(18deg,#0c162ee3 0%,#0c162e80 21%,transparent 52%),linear-gradient(0deg,#09173048,transparent 28%)}
+.heading{position:absolute;left:6.45vw;bottom:10.1vh;text-shadow:0 3px 25px #090f2466}
+small,.eyebrow{font:600 11px/1.5 'Segoe UI',sans-serif;text-transform:uppercase;letter-spacing:.29em;color:var(--cream);display:flex;align-items:center;gap:16px}
+.eyebrow:before{content:"";height:1px;width:49px;background:#ffedc989}
+h1,h2{font:normal 7.5vw/1 'Times New Roman',serif;letter-spacing:-.049em;margin:.09em 0 .36em -.03em;color:#fff9ec}
+h1{font-size:clamp(70px,min(8.4vw,14vh),158px)}
+h1 i{font-weight:400;letter-spacing:-.06em}
+.primary{background:#fff7e6;color:var(--ink);font-weight:600;border-radius:99px;padding:0 25px;height:50px;gap:24px;letter-spacing:.015em;font-size:15px;box-shadow:0 7px 25px #09112522}
+.primary:hover{background:#ffe0a5;transform:translateY(-2px)}
+.primary svg{width:22px;stroke-width:1.5}
+.tools{position:fixed;right:3vw;top:max(22px,4.5vh);display:flex;gap:12px;z-index:3}
+.icon{border-radius:50%;border:var(--thin);background:#111c353b;width:44px;height:44px;backdrop-filter:blur(10px);color:#fffaed}
+.icon:hover{background:#111c3599}
+#hud{opacity:0;text-shadow:0 2px 8px #000}
+#aim{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:4px;height:4px;border-radius:100%;background:#fffefaac;box-shadow:0 0 5px #10122590}
+#prompt,#msg,#guide,#tip{position:absolute;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
+#prompt{top:73%;background:#101725b3;border-radius:32px;border:1px solid #fff4;box-shadow:0 4px 32px #12203b38;gap:12px;padding:9px 19px 9px 11px;backdrop-filter:blur(11px);font-size:15px}
+kbd{padding:4px 7px;font:600 12px 'Segoe UI',sans-serif;background:#1118273d;border:1px solid #ffffff80;border-radius:5px;min-width:25px;display:inline-block;color:#fff8e9;text-align:center}
+#guide,#tip{bottom:5vh;display:flex;gap:23px;font-size:13px;align-items:center;padding:10px 19px;background:#111a3080;border-radius:12px;backdrop-filter:blur(5px);transition:opacity 1.3s}
+#guide kbd,#tip kbd{margin-right:4px}
+#tip{left:auto;right:3vw;transform:none}
+#msg{top:10%;font:italic 22px Georgia,serif;letter-spacing:.005em;white-space:normal;width:min(90vw,620px);transition:opacity .65s;text-shadow:0 2px 6px #090e20,0 2px 40px #060820,0 0 20px #060820}
+#menu{background:#07132891;backdrop-filter:blur(13px);display:grid;place-items:center;z-index:2;pointer-events:auto}
+.panel{width:min(398px,88vw);max-height:92vh;overflow:auto;padding:20px 6px}
+h2{font-size:52px;margin:.3em 0 .42em;line-height:1.04}
+.row{display:flex;align-items:center;justify-content:space-between;min-height:44px;border-top:1px solid #ffffff35;gap:14px;font-size:14px}
+span.keys{display:flex;gap:4px;align-items:center}
+select{background:#162239;padding:4px 8px;border-radius:6px;border:var(--thin)}
+input{accent-color:#ffdfaf}
+#menu p{line-height:1.6;color:#e4e7ed;margin:8px 0 22px}
+.secondary{color:#fff0cf;text-decoration:underline;text-underline-offset:4px;font-size:13px;padding:7px}
+.actions{display:flex;justify-content:space-between;align-items:center;margin-top:18px}
+#pad{position:absolute;width:112px;height:112px;bottom:8vh;left:6vw;border:var(--thin);border-radius:50%;background:#1521373d}
+#thumb{width:46px;height:46px;position:absolute;left:32px;top:32px;border-radius:50%;background:#fffd}
+#pause{position:absolute;right:18px;top:18px}
+#sip{position:absolute;right:6vw;bottom:9vh;background:#13223999;border-radius:28px;padding:12px 22px}
+#touchUI{display:none}
+[hidden]{display:none!important}
+body.play #title,body.pause #title,body.play .tools,#loading.gone,body.pause #hud{opacity:0;visibility:hidden;pointer-events:none}
+body.play #hud{opacity:1}
+body.play:not(.touch) #world{cursor:grab}
+body.play.touch #touchUI{display:block}
+body.touch #tip,body.touch #guide,body.touch #keyguide{display:none}
+@media(max-width:630px),(max-height:540px){
+ h1{font-size:clamp(48px,13vw,76px);margin:.15em 0 .37em}.heading{left:7vw;bottom:9vh}.tools{right:5vw;top:5vw;gap:9px}.icon{width:38px;height:38px}.primary{height:44px;font-size:14px}small,.eyebrow{font-size:10px}#guide{font-size:12px;gap:8px}#msg{font-size:18px}
+ body.pause .tools{flex-direction:column;top:10px;right:10px}body.pause .panel{padding-right:22px}#prompt{top:63%}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+ <g id="arm"><path d="M16 16V1.5m-4 4 4 4 4-4M14 12l2 4 2-4"/></g>
+ <g id="crystal"><use href="#arm"/><use href="#arm" transform="rotate(60 16 16)"/><use href="#arm" transform="rotate(120 16 16)"/><use href="#arm" transform="rotate(180 16 16)"/><use href="#arm" transform="rotate(240 16 16)"/><use href="#arm" transform="rotate(300 16 16)"/></g>
+ <path id="arrow" d="M3 12h17m-6-6 6 6-6 6"/>
+</defs></svg>
+<canvas id="world" tabindex="0" aria-label="Juniper Lane, a first-person winter walk"></canvas>
+<canvas id="hdr" hidden></canvas>
+<div id="loading"><svg class="snow" viewBox="0 0 32 32"><use href="#crystal"/></svg><small id="status">Lighting the street</small></div>
+<div class="layer" id="title">
+ <div class="heading">
+  <small><svg class="snow" viewBox="0 0 32 32"><use href="#crystal"/></svg>A winter walk</small>
+  <h1>Juniper <i>Lane</i></h1>
+  <button id="start" class="primary">Begin walk <svg viewBox="0 0 24 24"><use href="#arrow"/></svg></button>
+ </div>
+</div>
+<div class="layer" id="hud" inert>
+ <div id="aim"></div>
+ <button id="prompt" hidden><kbd id="actionkey">E</kbd><span id="verb"></span></button>
+ <div id="msg" aria-live="polite"></div>
+ <div id="guide"><span><kbd>WASD</kbd> Walk</span><span>Mouse to look</span><span><kbd>E</kbd> Interact</span><span><kbd>Esc</kbd> Pause</span></div>
+ <div id="tip" hidden><span><kbd>F</kbd> Sip cocoa</span></div>
+ <div id="touchUI"><div id="pad"><div id="thumb"></div></div><button class="icon" id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button><button id="sip" hidden>Sip cocoa</button></div>
+</div>
+<div class="layer" id="menu" hidden>
+ <section class="panel">
+  <span class="eyebrow" id="menutitle">A moment of quiet</span>
+  <h2>Juniper <i>Lane</i></h2>
+  <p id="objective"></p>
+  <div id="keyguide">
+   <div class="row">Walk · Brisk walk <span class="keys"><kbd>WASD</kbd> <kbd>Shift</kbd></span></div>
+   <div class="row">Look around<span>Mouse or arrow keys</span></div>
+   <div class="row">Interact · Sip cocoa <span class="keys"><kbd>E</kbd><kbd>F</kbd></span></div>
+   <div class="row">Hide hints · Pause <span class="keys"><kbd>H</kbd><kbd>Esc</kbd></span></div>
+  </div>
+  <label class="row">Graphics<select id="quality"><option value="2">Cinematic</option><option value="1">Balanced</option><option value="0">Performance</option></select></label>
+  <label class="row">Look sensitivity<input id="sensitivity" type="range" min="30" max="200" value="100"></label>
+  <label class="row" hidden id="hdrOption">HDR display<input id="extended" type="checkbox"></label>
+  <label class="row">Camera sway<input id="sway" type="checkbox" checked></label>
+  <div class="actions"><button class="primary" id="resume">Resume</button><button class="secondary" id="clear">Clear footprints</button></div>
+ </section>
+</div>
+<div class="tools">
+ <button class="icon" id="sound" aria-label="Mute sound" title="Mute sound"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="M15.5 9q3 3 0 6m3-9q5.8 6 0 12"/></svg></button>
+ <button class="icon" id="settings" title="Controls and settings" aria-label="Controls and settings"><svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.35"/><circle cx="15" cy="17" r="2.35"/></svg></button>
+ <button class="icon" id="full" title="Toggle fullscreen" aria-label="Toggle fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+</div>
+<script>
+function showFailure(error){
+ console.error(error);
+ const load=document.getElementById('loading');load.classList.remove('gone')
+ document.getElementById('status').textContent='This walk needs WebGL 2. Try Chrome or Edge with graphics acceleration enabled.'
+}
+window.addEventListener('error',e=>showFailure(e.error||e.message))
+/* BUNDLE */
+</script></body></html>
