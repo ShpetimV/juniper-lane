@@ -1,5 +1,5 @@
-// All synthesis is local. One-shot textures are rendered once, then repitched
-// per contact. Long sounds use the audio clock, independent of rendering speed.
+// Stereo field recordings, listener-relative foley and world-space sources.
+// The Web Audio clock keeps the score and one-shot tails independent of FPS.
 const TAU = 2 * Math.PI;
 const rate = 24000;
 const between = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -25,72 +25,21 @@ function mono(ctx, seconds, write) {
   return b;
 }
 
-// Two nested envelopes, heel compression followed by the roll onto the toe.
-function snowContact(ctx) {
-  return mono(ctx, .53, data => {
-    for (const [start, level, decay] of [[0, 1, .062], [between(.09,.16), .74, .085]]) {
-      let low = 0, high = 0;
-      const off = Math.floor(start * rate);
-      const frequency = between(84, 126);
-      for (let i = off; i < data.length; i++) {
-        const t = (i - off) / rate;
-        const n = white();
-        low += .068 * (n - low);
-        high += .56 * (n - high);
-        const p = level * Math.min(1, t * 140) * Math.exp(-t / decay);
-        const weight = Math.sin(TAU * (frequency - t * 140) * t) * Math.exp(-t * 26);
-        data[i] += p * (low * 1.03 + high * .19 + weight * .21);
-      }
-      // Irregular clusters of ice crystals breaking under pressure.
-      for (let g = 0; g < 110; g++) {
-        const j = off + Math.floor(Math.random() ** 1.6 * rate * .23);
-        const width = Math.floor(between(33, 255));
-        const a = level * between(.018, .16) * Math.exp(-(j-off) / (rate*decay));
-        let last = 0;
-        for (let i = 0; i < width; i++) {
-          last += .7 * (white() - last);
-          data[j+i] += last * a * (1-i/width);
-        }
-      }
-    }
-  });
-}
-
-// A dry wood fire, with several fine ticks following each pop.
-function embers(ctx) {
-  return mono(ctx, 11, data => {
-    for (let i = 0; i < 180; i++) {
-      let j = Math.floor(between(0, data.length-rate*.24));
-      const level = .015 + .28 * Math.random() ** 5;
-      for (let k = 0; k < 4; k++) {
-        const f = between(350, 1800);
-        const length = Math.floor(between(90, 860));
-        for (let m = 0; m < length; m++) {
-          const a = Math.exp(-5*m/length) * level / (1 + k);
-          data[j+m] += (.73*white() + .4*Math.sin(TAU*m*f/rate))*a;
-        }
-        j += Math.floor(between(20, 1220));
-      }
-    }
-  });
-}
-
-function water(ctx, heating) {
-  const duration = heating ? 3.87 : 1.52;
-  return mono(ctx, duration+.12, data => {
-    for (let i = 0; i < (heating ? 940 : 450); i++) {
-      const x = heating ? Math.sqrt(Math.random()) : Math.random();
-      const j = Math.floor(x * duration * rate);
-      const frequency = between(230, 780) * (heating ? 1.7 : .78+x);
-      const level = between(.02, .12) * Math.min(1, x*9, (1-x)*12);
-      const width = Math.floor(between(300, 1680));
-      for (let m = 0; m < width; m++) {
-        const t = m / width;
-        data[j+m] += level * Math.sin(TAU * frequency * m/rate * (1 + t*.33)) *
-          Math.min(1, 60*t) * Math.exp(-6*t);
-      }
-    }
-  });
+// Seconds in the trimmed, padded mono bank. See audio/CREDITS.md for sources.
+const cues = {
+  open: [0,1], close: [1,1.5], click: [2.5,.5], china: [3,.5],
+  boil: [3.5,4.5], pour: [8,1.75], sip: [9.75,.75], breath: [10.5,1.25],
+  mailOpen: [11.75,.75], mailClose: [12.5,.75], impact: [13.25,.75]
+};
+const trackBanks = { powder:[0,16], crust:[16,12], heel:[28,8], plank:[36,8] };
+// Decoding is independent of the frame loop. No network request at play time.
+async function decode(ctx, name) {
+  const encoded = globalThis.sounds?.[name];
+  if (!encoded) throw new Error('Missing audio asset ' + name);
+  const raw = atob(encoded.slice(encoded.indexOf(',') + 1));
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return ctx.decodeAudioData(bytes.buffer);
 }
 
 // A felted keyboard with inharmonic upper partials and a detuned second string.
@@ -127,7 +76,8 @@ const waltz = [
 export class WinterAudio {
   constructor() {
     this.muted = this.paused = this.radioOn = false;
-    this.lastStep = 0;
+    this.foot = -1;
+    this.banks = Object.create(null);
     this.voices = new Set();
   }
   start() {
@@ -214,12 +164,91 @@ export class WinterAudio {
     s.stop(t+duration+.01);
     return s;
   }
-  hiss(out, t, duration, level, from, to, attack, hold = 0, q = .77) {
-    const v = this.envelope(out, t, duration, level, attack, hold);
-    const f = this.filter(v,'bandpass',from,q);
-    f.frequency.setValueAtTime(from,t);
-    f.frequency.exponentialRampToValueAtTime(to,t+duration);
-    this.sample(f,this.noise,t,1,1,true).stop(t+duration+.02);
+  pan(out, amount) {
+    if (!this.ctx.createStereoPanner) return out;
+    const pan = this.ctx.createStereoPanner();
+    pan.pan.value = amount;
+    pan.connect(out);
+    return pan;
+  }
+  slice(out, buffer, at, offset, duration, volume, rate) {
+    if (!buffer || volume <= .001) return;
+    const s = this.ctx.createBufferSource();
+    s.buffer = buffer;
+    s.playbackRate.value = rate;
+    s.connect(this.gain(out,volume));
+    s.start(at,offset,duration);
+    return s;
+  }
+  cue(out, name, at, volume, rate = 1) {
+    return this.slice(out,this.house,at,...cues[name],volume,rate);
+  }
+  // Draw every take once, keeping recently used sounds out of the next
+  // few draws across shuffle boundaries. Each layer has its own rotation.
+  draw(name, first, count) {
+    const bank = this.banks[name] ??= { pool:[], recent:[] };
+    if (!bank.pool.length) bank.pool = Array.from({length:count},(_,i)=>first+i);
+    const ready = bank.pool.filter(i => !bank.recent.includes(i));
+    const pick = ready[Math.floor(Math.random()*ready.length)];
+    bank.pool.splice(bank.pool.indexOf(pick),1);
+    bank.recent.unshift(pick);
+    bank.recent.length = Math.min(3,bank.recent.length);
+    return pick;
+  }
+  track(out, name, at, volume, rate) {
+    const id = this.draw(name,...trackBanks[name]);
+    return this.slice(out,this.tracks,at,id*.625,.625,volume,rate);
+  }
+  cloth(out, at, volume, rate) {
+    const id = this.draw('cloth',0,8);
+    return this.slice(out,this.house,at,14+id*.5,.5,volume,rate);
+  }
+  step({surface='snow',side=1,speed=1.9,depth=.65} = {}) {
+    if (!this.ctx || this.paused || this.muted || !this.tracks) return;
+    const at = this.ctx.currentTime+.005;
+    const pace = Math.min(1,Math.max(0,(speed-.5)/2.9));
+    const pressure = (.76+.38*pace)*between(.925,1.055);
+    const rate = (.91+.17*pace)*between(.964,1.037);
+    const out = this.pan(this.effects,side*between(.105,.19));
+    if (surface === 'rug') {
+      const felt=this.filter(out,'lowpass',1050);
+      this.track(felt,'heel',at,pressure*.104,rate*.88);
+      this.cloth(out,at+.019,pressure*.109,rate*.78);
+    } else if (surface === 'wood' || surface === 'porch') {
+      const porch = surface === 'porch';
+      this.track(out,'heel',at,pressure*(porch ? .16 : .207),rate*between(.94,1));
+      this.track(out,'plank',at+between(.006,.034),pressure*(porch ? .206 : .085),rate*(porch ? .91 : 1.01));
+      // A little packed snow sheds from the tread on the outside stairs.
+      if (porch) this.track(out,'crust',at+.041,.073*pressure,rate*.86);
+    } else {
+      // On packed paths the bright fracture arrives with the heel. In a
+      // drift, powder takes the player's weight before the toe rolls in.
+      const fill = surface === 'ice' ? .12 : Math.max(.34,Math.min(1,depth));
+      const weight = (.145+.189*fill)*pressure;
+      this.track(out,'powder',at,weight,rate*(1.08-.15*fill));
+      this.track(out,'crust',at+between(.002,.018)+fill*.048,
+        (.214-.129*fill)*pressure,rate*between(.91,1.04));
+    }
+    this.cloth(this.pan(this.effects,-side*.18),at+between(.068,.144),
+      (.023+.038*pace)*pressure,rate*between(.83,1.04));
+  }
+  async load(name) {
+    try {
+      const buffer = await decode(this.ctx,name);
+      if (name === 'tracks.wav') this.tracks = buffer;
+      if (name === 'house.wav') this.house = buffer;
+      if (name === 'wind.mp3' || name === 'hearth.mp3') {
+        const isWind = name === 'wind.mp3';
+        const target = isWind ? this.outdoors : this.spatial(this.room,[13.25,.78,-3.55],2.9);
+        const loop = this.gain(target,0);
+        const at = this.ctx.currentTime;
+        loop.gain.setTargetAtTime(isWind ? .115 : .185,at,.47);
+        this.sample(loop,buffer,at,1,isWind ? 1 : .956,true);
+        if (isWind) this.wind = loop;
+      }
+    } catch (error) {
+      console.warn('Juniper Lane could not decode ' + name,error);
+    }
   }
   setup() {
     const c = this.ctx;
@@ -244,37 +273,14 @@ export class WinterAudio {
     convolver.connect(this.master);
     this.reverb = this.gain(convolver,.055);
     this.effects.connect(this.reverb);
-    this.room.connect(this.reverb);
+    this.wall.connect(this.reverb);
     this.noise = mono(c, 6.7, a => {
       for (let j = 0; j < a.length; j++) a[j] = white();
     });
-    this.contacts = Array.from({length:5}, () => snowContact(c));
-    this.boiling = water(c,true);
-    this.pouring = water(c,false);
-    const t = c.currentTime;
-    // Uncorrelated wind on the two sides. Slow fluctuations in speed and colour.
-    for (const side of [-1,1]) {
-      const pan = c.createStereoPanner();
-      pan.pan.value = .76*side;
-      pan.connect(this.outdoors);
-      const sweep = this.gain(pan,.155);
-      const gust = this.filter(this.filter(sweep,'highpass',96),'lowpass',510);
-      this.sample(gust,this.noise,t,1,1+side*.065,true);
-      const airy = this.filter(pan,'bandpass',1120+side*185,1.45);
-      this.sample(airy,this.noise,t,.023,.81+side*.042,true);
-      for (const [dest, speed, depth] of [[sweep.gain,.081+.016*side,.072],
-          [gust.frequency,.039+.009*side,185]]) {
-        const osc = c.createOscillator();
-        osc.frequency.value = speed;
-        osc.connect(this.gain(dest,depth));
-        osc.start(t);
-      }
-    }
-    const hearth = this.spatial(this.room,[13.25,.78,-3.55],2.9);
-    this.sample(this.filter(hearth,'lowpass',4600),embers(c),t,.34,1,true);
-    this.sample(this.filter(hearth,'lowpass',305),this.noise,t,.19,.86,true);
-    this.nextChime = t + between(12,26);
-    this.nextBird = t + between(24,40);
+    this.ready = Promise.all(['tracks.wav','house.wav','wind.mp3','hearth.mp3']
+      .map(name => this.load(name)));
+    this.nextChime = c.currentTime + between(14,37);
+    this.nextGust = c.currentTime + between(1.4,4.5);
   }
   update(dt,camera,inside,doorOpen) {
     if (!this.ctx || this.paused) return;
@@ -303,16 +309,12 @@ export class WinterAudio {
       this.reverb.gain.setTargetAtTime(inside ? .21 : .055,t,.25);
     }
     if (t > this.nextChime) {
-      this.bells(this.spatial(this.outdoors,[7.45,2.56,3.3],3.2),t,.024);
+      this.bells(this.spatial(this.outdoors,[7.45,2.56,3.3],3.2),t,.015);
       this.nextChime = t + between(33,71);
     }
-    if (t > this.nextBird) {
-      const owl = this.spatial(this.outdoors, [between(-18,16),8,-19],7);
-      for (const [delay, length, pitch] of [[0,.8,416],[.81,.34,384],[1.17,1.14,395]]) {
-        this.tone(owl,t+delay,length,.029,pitch,pitch*.895,length*.26);
-        this.tone(owl,t+delay,length,.003,pitch*2,pitch*1.8,length*.22);
-      }
-      this.nextBird = t + between(59,108);
+    if (this.wind && t > this.nextGust) {
+      this.wind.gain.setTargetAtTime(between(.084,.137),t,between(1.7,3.6));
+      this.nextGust = t + between(5.4,11.8);
     }
     if (this.radioOn) this.scheduleRadio(t);
   }
@@ -333,7 +335,7 @@ export class WinterAudio {
     }
     this.radioOn = !this.radioOn;
     const t = this.ctx.currentTime;
-    this.radio.gain.setTargetAtTime(this.radioOn ? .46 : 0,t,.035);
+    this.radio.gain.setTargetAtTime(this.radioOn ? .38 : 0,t,.035);
     if (!this.radioOn) {
       for (const sound of this.voices) sound.stop(t+.19);
       this.voices.clear();
@@ -367,94 +369,71 @@ export class WinterAudio {
   }
   play(name,pos = anchors[name]) {
     if (!this.ctx || this.paused) return;
-    const t = this.ctx.currentTime + .007;
-    const out = this.spatial(this.effects,pos);
-    const tone = (...args) => this.tone(out,...args);
-    const hiss = (...args) => this.hiss(out,...args);
-    const snap = (time,level=1) => {
-      hiss(time,.083,.19*level,2400,530,.001);
-      tone(time,.105,.088*level,550,290);
-    };
-    const cup = (time,level=1) => {
-      hiss(time,.063,.078*level,1550,740,.001);
-      tone(time,.36,.036*level,1037);
-      tone(time,.21,.022*level,1664);
-      tone(time,.08,.061*level,219,153);
-    };
+    const t = this.ctx.currentTime+.005;
+    if (['snow','wood','ice','porch'].includes(name)) {
+      this.step({surface:name,side:this.foot *= -1});
+      return;
+    }
+    const out = this.spatial(this.effects,pos,name === 'impact' ? 4.2 : 1.7);
+    const cue = (sound,delay,gain,rate=1) => this.cue(out,sound,t+delay,gain,rate);
+    const sleeve = (delay,gain,rate) => this.cloth(out,t+delay,gain,rate);
     switch (name) {
-      case 'snow': {
-        this.lastStep = (this.lastStep+1+Math.floor(between(0,4)))%this.contacts.length;
-        this.sample(this.filter(out,'lowpass',4700),this.contacts[this.lastStep],
-          t,between(.34,.42),between(.88,1.06));
-        break;
-      }
-      case 'wood':
-        for (const [time,level] of [[t,1],[t+between(.083,.127),.54]]) {
-          tone(time,.35,.12*level,between(110,129),71);
-          tone(time,.26,.051*level,between(196,224),198);
-          tone(time,.14,.024*level,414,391);
-          hiss(time,.195,.17*level,702,250,.007);
-        }
-        if (Math.random() < .28) tone(t+.07,.32,.025,315,412,.072,'triangle');
-        break;
       case 'breath':
-        hiss(t,1.76,.061,880,510,.27,.105);
-        hiss(t+.14,1.35,.019,1840,1060,.18);
-        hiss(t,1.59,.059,340,260,.22,.11,1.85);
+        cue('breath',0,between(.048,.072),between(.76,.92));
         break;
       case 'open':
-      case 'close': {
-        const shut = name === 'close';
-        if (!shut) { snap(t,.83); snap(t+.075,.65); }
-        const creak = tone(t+.089,.59,.035,shut?411:316,shut?281:395,.14,'triangle');
-        const wobble = this.ctx.createOscillator();
-        wobble.frequency.value = 28;
-        wobble.connect(this.gain(creak.frequency,13));
-        wobble.start(t);
-        wobble.stop(t+.7);
-        hiss(t+.065,.64,.094,516,312,.12);
-        if (shut) {
-          tone(t+.47,.48,.16,118,66);
-          hiss(t+.47,.32,.28,398,199,.006);
-          snap(t+.495);
-        }
+        cue('open',0,.32,between(.91,1.02));
+        sleeve(.117,.068,.84);
         break;
-      }
+      case 'close':
+        cue('close',.08,.38,.936);
+        break;
       case 'mailbox':
-        snap(t);
-        tone(t+.04,.34,.028,790,492,.032,'triangle');
-        for (const [f,a] of [[203,.09],[486,.057],[983,.027],[1688,.014]]) {
-          tone(t+.249,.61,a,f);
-        }
-        hiss(t+.24,.27,.166,1680,348,.005);
+        this.mailOpen = !this.mailOpen;
+        cue(this.mailOpen ? 'mailOpen' : 'mailClose',0,.274,between(.88,.98));
         break;
       case 'boil':
-        snap(t,.76);
-        this.sample(out,this.boiling,t,.24);
-        hiss(t+.08,3.95,.245,195,810,2.98,.46);
-        hiss(t+.32,3.74,.076,715,2160,2.84,.42);
-        tone(t+2.35,1.6,.027,760,918,.87);
-        snap(t+3.92);
+        cue('click',0,.15);
+        this.cue(this.filter(out,'highpass',285),'boil',t+.067,.163,1.105);
+        cue('click',3.898,.135,.85);
         break;
       case 'pour':
-        this.sample(out,this.pouring,t,.52);
-        hiss(t,1.58,.163,1230,2070,.14,1.06);
-        hiss(t+.08,1.44,.115,308,538,.17,.89,2.1);
-        cup(t+1.56);
+        cue('china',0,.144,.98);
+        cue('pour',.586,.219,1.21);
+        cue('china',2.053,.144,.889);
         break;
       case 'sip':
-        hiss(t,.8,.101,745,473,.12,.18);
-        hiss(t+.08,.47,.035,1980,845,.058,.09);
-        tone(t+.47,.24,.049,216,113,.034);
-        cup(t+.85,.55);
+        sleeve(0,.062,.92);
+        cue('sip',.46,.155,between(.895,1));
+        sleeve(.933,.044,.86);
         break;
-      case 'chime': this.bells(out,t,.041); break;
-      case 'radio': snap(t,.7); this.toggleRadio(pos); break;
+      case 'pack':
+        sleeve(0,.146,.92);
+        this.track(out,'powder',t+.022,.211,between(.79,.94));
+        this.track(out,'crust',t+.116,.115,between(.865,.976));
+        break;
+      case 'throw':
+        this.cloth(this.pan(out,.23),t,.227,between(1.12,1.29));
+        this.track(out,'crust',t+.044,.056,1.27);
+        break;
+      case 'impact':
+        cue('impact',0,.50,between(.83,1.065));
+        this.track(out,'powder',t,.37,between(1.12,1.39));
+        break;
+      case 'chime':
+        cue('click',0,.104,1.19);
+        this.bells(out,t+.05,.037);
+        break;
+      case 'radio':
+        cue('click',0,.162,1.21);
+        this.toggleRadio(pos);
+        break;
       case 'wipe':
-        hiss(t,.55,.172,870,1810,.12);
-        hiss(t+.26,.65,.125,1600,615,.116);
+        sleeve(0,.211,.911);
+        sleeve(.369,.199,.836);
+        this.track(out,'crust',t+.14,.048,.736);
         break;
-      case 'switch': snap(t,.74); snap(t+.047,.42); break;
+      case 'switch': cue('china',0,.172,.94); break;
     }
   }
 }

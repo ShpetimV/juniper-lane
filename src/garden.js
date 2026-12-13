@@ -1,29 +1,13 @@
 import * as T from '../vendor/three.module.min.js'
 import {paint, random, clamp, batch} from './core.js'
+import {garlands} from './garland.js'
+import {nightSky} from './sky.js'
 import {groundY} from './snow.js'
 const V=(...a)=>new T.Vector3(...a),{PI,cos,sin,max}=Math
 const rng=random(92065),range=(a,b)=>a+(b-a)*rng()
 export function sky(scene,maps){
- const dome=new T.Mesh(new T.SphereGeometry(112,42,26),new T.ShaderMaterial({
-  uniforms:{sky:{value:maps.sky}},side:T.BackSide,depthWrite:false,
-  vertexShader:`varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*d,1.);}`,
-  fragmentShader:`uniform sampler2D sky;varying vec3 d;
-  void main(){
-   vec3 r=normalize(d);
-   float u=atan(r.z,r.x)*.31830989+.18;
-   vec2 uv=vec2(abs(fract(u)*2.-1.),min(1.,.065+1.43*asin(clamp(r.y,-1.,1.))));
-   vec3 c=texture2D(sky,uv).rgb*vec3(.69,.83,.98);
-   c=mix(c,vec3(.016,.037,.113),smoothstep(.43,.93,r.y));
-   c=mix(vec3(.222,.316,.55),c,smoothstep(-.015,.16,r.y));
-   vec3 center=normalize(vec3(.081,.411,-1.));
-   float a=distance(center,r);
-   float disc=1.-smoothstep(.0203,.0216,a);
-   float cut=1.-smoothstep(.0204,.0217,distance(normalize(center+vec3(-.008,.006,0.)),r));
-   c+=vec3(1.,.9,.74)*(disc*(2.1-2.04*cut)+.14*exp(-a*29.));
-   gl_FragColor=vec4(c,1.);
-  }`}))
- dome.frustumCulled=false;dome.renderOrder=-500;scene.add(dome)
- scene.fog=new T.FogExp2(0x647eb0,.0285)
+ const dome=nightSky(maps);scene.add(dome)
+ scene.fog=new T.FogExp2(0x416295,.0268)
  scene.background=new T.Color(0x8da6d3)
  // An environment map for rough brass, glass and enamel, with lamp-shaped highlights.
  const env=paint(512,256,c=>{
@@ -36,10 +20,12 @@ export function sky(scene,maps){
   }
  })
  env.mapping=T.EquirectangularReflectionMapping
- scene.environment=env;scene.environmentIntensity=.24
+ scene.environment=env;scene.environmentIntensity=.19
+ return dome.material.uniforms
 }
 function trees(ctx,maps){
  const {root,block,glow}=ctx
+ const trunks=[]
  const bark=new T.MeshStandardMaterial({roughness:.96,vertexColors:true})
  // Tapered, irregular limbs have their own wind-bent coordinate frames.
  // Vary the upward snow stripe by slope, width and orientation.
@@ -81,9 +67,11 @@ function trees(ctx,maps){
   }
   const origin=V(0,.03,0)
   let at=origin
+  const axis=[V(x,.03,z)];trunks.push(axis)
   const lean=range(-.06,.06),rot=rng()*PI*2
   for(let i=0;i<13;i++){
    let to=at.clone().add(V(lean*h/12+range(-.063,.063),h/14,range(-.11,.11)))
+   axis.push(to.clone().add(V(x,0,z)))
    let r=h*.021*(1-i/14)
    segment(at,to,r*(i===0?1.44:1.08),r*.93,6)
    if(i>1){
@@ -160,11 +148,14 @@ function trees(ctx,maps){
  }
  const bulbs=new T.Group(),bulbGeo=new T.SphereGeometry(.022,6,5),bulbMat=new T.MeshBasicMaterial({color:new T.Color(0xffd578).multiplyScalar(6.4)})
  for(let a of [[6.82,-3.64,4.72,1.48,true],[7.37,-4.96,2.87,.99],[-7.62,4.22,6.3,1.94],[-7.45,6.12,4.85,1.37],[-7.29,-8.26,5.75,1.72],[7.22,7.88,5.36,1.54],[-7.85,-19.1,7.2,2.1],[7.81,-19.67,6.7,1.86],[7.3,20.05,6.94,1.78],[-7.84,17,6,1.87]])spruce(...a)
+ const lights=garlands(ctx,trunks)
+ for(const bulb of bulbs.children)lights.bulbs.push(bulb.position.clone())
  root.add(batch(bulbs))
+ return lights
 }
 export function garden(ctx,maps){
  const {root,block,glow}=ctx
- trees(ctx,maps)
+ const lights=trees(ctx,maps)
  const staticGroup=new T.Group(),lid=new T.Group(),flag=new T.Group()
  const colors={}
  function box(x,y,z,w,h,d,col,parent=staticGroup){
@@ -255,5 +246,5 @@ export function garden(ctx,maps){
   }
  }
  root.add(batch(staticGroup),batch(lid),batch(flag))
- return {lid,flag}
+ return {lid,flag,...lights}
 }

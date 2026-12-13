@@ -50,8 +50,9 @@ export function vapor(scene,camera,home){
   for(const o of cup){
    const u=(o.userData.phase+t*1.18)%1
    o.visible=['full','held'].includes(state)
-   o.position.set(Math.sin(t*3.2+u*5)*(.01+u*.018),.13+.195*u,.016*Math.cos(u*3.+t))
-   o.scale.setScalar(.013+u*.111);o.material.opacity=.119*Math.sin(u*Math.PI)
+   const tilt=home.mug.rotation.x
+   o.position.set(Math.sin(t*3.2+u*5)*(.01+u*.018),.13+.195*u*Math.cos(tilt),.016*Math.cos(u*3.+t)-.195*u*Math.sin(tilt))
+   o.scale.setScalar(.013+u*.111);o.material.opacity=.119*Math.sin(u*Math.PI)*(1-.77*tilt)
   }
  }
 }

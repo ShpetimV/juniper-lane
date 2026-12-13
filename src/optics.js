@@ -61,10 +61,10 @@ void main(){
   float plume=0.;
   for(int i=0;i<14;i++){
    vec3 r=(lo+(float(i)+jitter)*stepSize)*ray-delta;
-   float cone=1.-smoothstep(.18,.9,length(r.xz)/(.25+max(0.,-r.y)));
-   plume+=cone*smoothstep(-.1,.2,-r.y)*exp(-.16*dot(r,r))*.115;
+   float cone=1.-smoothstep(.19,.74,length(r.xz)/(.25+max(0.,-r.y)));
+   plume+=cone*smoothstep(-.1,.2,-r.y)*exp(-.096*dot(r,r))*.132;
   }
-  float core=exp(-h2*1.45)*smoothstep(-.55,.5,distanceToSurface-along)*.14;
+  float core=exp(-h2*1.2)*smoothstep(-.55,.5,distanceToSurface-along)*.14;
   haze+=(plume*stepSize+core)*exp(-along*along*.00055);
  }
  gl_FragColor=vec4(b+haze*vec3(1.,.486,.186),ao);
@@ -98,7 +98,9 @@ void main(){
  vec3 bloom=texture2D(glow0,v).rgb*.115+texture2D(glow1,v).rgb*.16+texture2D(glow2,v).rgb*.23+texture2D(glow3,v).rgb*.32;
  vec2 q=v*2.-1.;
  c=(c+bloom)*exposure*(1.-.20*dot(q,q));
- c=mix(c,vec3(luma(c)),.055);
+ c=mix(c,vec3(luma(c)),.019);
+ // Gentle contrast through the toe, preserving cool blues in the night shadows.
+ c*=mix(vec3(.78,.83,.94),vec3(1.028,1.023,1.),smoothstep(.005,.255,luma(c)));
  vec3 light=max(vec3(0.),c);
  c=shoulder(light);
  if(extended>.5){
@@ -108,7 +110,7 @@ void main(){
   return;
  }
  c=pow(c,vec3(.454545));
- c=mix(vec3(.031,.049,.099),c,vec3(.99,.988,.98));
+ c=mix(vec3(.029,.048,.098),c,vec3(.972,.966,.94));
  c+=(hash(gl_FragCoord.xy+fract(clock)*213.)-.5)*.018;
  gl_FragColor=vec4(c,1.);
 }`

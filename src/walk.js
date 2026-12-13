@@ -1,8 +1,10 @@
 import * as T from '../vendor/three.module.min.js'
 import {ease,clamp,mix} from './core.js'
-import {groundY} from './snow.js'
+import {treads} from './treads.js'
+import {powder} from './powder.js'
+import {groundY,powderDepth} from './snow.js'
 import {WinterAudio} from './sound.js'
-import {grip} from './mitten.js'
+import {grip,pourGrip} from './mitten.js'
 import {vapor} from './vapor.js'
 
 const $=id=>document.getElementById(id)
@@ -12,16 +14,33 @@ const V=(...args)=>new T.Vector3(...args)
 const offset=(target,current)=>Math.atan2(sin(target-current),cos(target-current))
 const onPorch=(x,z)=>x>=6.8&&x<=9&&abs(z-2.25)<1.76
 const floor=(x,z)=>x>=9?.22:onPorch(x,z)?.244:groundY(x,z)
-export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
+export function game({camera,scene,home,yard,tracks,renderer,post,house,world,glass}){
  const canvas=renderer.domElement,audio=new WinterAudio(),weather=vapor(scene,camera,home)
  const mitten=grip(home.mug)
+ const reachKettle=pourGrip(scene,camera,home.kettle,mitten)
+ const damp=treads(scene)
+ const spray=powder({camera,world,scene,tracks,audio})
  const down=new Set(),stick=new T.Vector2(),face=new T.Vector3()
  let wipe=0,active=false,paused=false,started=false,muted=false,hints=true,full=false
  let x=-1.27,z=12.05,yaw=innerWidth<innerHeight?.657:.345,pitch=.102,velocityX=0,velocityZ=0,bodyY=floor(x,z),stride=0,travel=0,sway=0,foot=-1
  let door=false,doorProgress=0,mail=false,radio=false,cleared=false,sitting=false,settle=0,hasVisited=false,ending=false,completion=0
- let beverage='cold',timer=0,sipTime=0,charge=1,lift=0,walkTime=0,noticeTime=0,current=null
+ let beverage='cold',timer=0,sipTime=0,charge=1,beforeSip=1,lift=0,walkTime=0,noticeTime=0,current=null
  let touch=matchMedia('(pointer:coarse)').matches
- let drag,moveFinger,lookFinger
+ let drag,moveFinger=null,lookFinger=null,packInput=null,drawing=null,traceDrag=null
+ const canPack=()=>active&&x<8.88&&!onPorch(x,z)&&!sitting&&beverage!=='held'
+ const canTrace=()=>active&&x>9.15&&!sitting&&!cleared&&glass.trace()
+ function pack(input){
+  if(canTrace()&&drawing===null){
+   drawing=input;glass.trace(true);audio.play('wipe');return
+  }
+  if(packInput===null&&canPack()&&spray.begin())packInput=input
+ }
+ function cast(input,abort=false){
+  if(input===drawing){drawing=null;traceDrag=null;glass.trace(false);return}
+  if(input!==packInput)return
+  packInput=null
+  if(abort)spray.cancel();else spray.release()
+ }
  const menu=$('menu'),guide=$('guide'),hud=$('hud'),prompt=$('prompt')
  const stream=new T.Mesh(new T.CylinderGeometry(.009,.011,1,12),new T.MeshStandardMaterial({color:0xdca467,roughness:.23,transparent:true,opacity:.84}))
  stream.visible=false;scene.add(stream)
@@ -67,6 +86,7 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
   audio.mute(muted);audio.start()
  }
  function stop(){
+  spray.cancel();packInput=null;drawing=null;traceDrag=null;glass.trace(false)
   down.clear();drag=null;moveFinger=lookFinger=null;stick.set(0,0)
   $('thumb').style.transform=''
  }
@@ -95,12 +115,22 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
  $('start').onpointerdown=e=>{if(e.pointerType==='touch')touch=true}
  $('start').onclick=enter
  $('quality').onchange=e=>post.size(Number(e.target.value))
- $('clear').onclick=()=>{tracks.clear();$('clear').textContent='Snow refreshed'}
+ $('clear').onclick=()=>{tracks.clear();spray.clear();damp.clear();$('clear').textContent='Snow refreshed'}
  $('full').onclick=async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{$('full').hidden=true}
  }
  if(!document.fullscreenEnabled)$('full').hidden=true
  $('prompt').onclick=interact;$('sip').onclick=sip
+ $('pack').onpointerdown=e=>{e.preventDefault();$('pack').setPointerCapture(e.pointerId);pack(e.pointerId)}
+ $('trace').onpointerdown=e=>{
+  e.preventDefault();$('trace').setPointerCapture(e.pointerId)
+  traceDrag=[e.clientX,e.clientY];pack(e.pointerId)
+ }
+ $('trace').onpointermove=e=>{
+  if(drawing!==e.pointerId||!traceDrag)return
+  look(e.clientX-traceDrag[0],e.clientY-traceDrag[1]);traceDrag=[e.clientX,e.clientY]
+ }
+ for(const item of [canvas,$('pack'),$('trace')])item.oncontextmenu=e=>e.preventDefault()
  document.addEventListener('pointerlockchange',()=>{
   if(document.pointerLockElement){drag=null;return}
   if(active&&!touch)options()
@@ -122,9 +152,10 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
   down.add(k)
   if(k==='KeyE'||k==='Space'){e.preventDefault();interact()}
   if(k==='KeyF')sip()
+  if(k==='KeyQ')pack(k)
   if(k==='KeyH'){hints=!hints;hud.style.opacity=hints?'':'0';if(hints)say(objective())}
  })
- window.addEventListener('keyup',e=>down.delete(e.code))
+ window.addEventListener('keyup',e=>{down.delete(e.code);if(e.code==='KeyQ')cast(e.code)})
  window.addEventListener('mousemove',e=>{if(active&&document.pointerLockElement===canvas)look(e.movementX,e.movementY)})
  canvas.addEventListener('pointerdown',e=>{
   if(!active)return
@@ -134,7 +165,8 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
     moveFinger=e.pointerId
    }else if(lookFinger===null){lookFinger=e.pointerId;drag=[e.clientX,e.clientY]}
    canvas.setPointerCapture(e.pointerId)
-  }else if(document.pointerLockElement===canvas){if(e.button===0)interact()}
+  }else if(e.button===2){e.preventDefault();pack(e.pointerId)}
+  else if(document.pointerLockElement===canvas){if(e.button===0)interact()}
   else{drag=[e.clientX,e.clientY];capture()}
  })
  window.addEventListener('pointermove',e=>{
@@ -148,6 +180,7 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
   }
  })
  const end=e=>{
+  cast(e.pointerId,e.type==='pointercancel')
   if(e.pointerId===moveFinger){moveFinger=null;stick.set(0,0);$('thumb').style.transform=''}
   if(e.pointerId===lookFinger||!touch){lookFinger=null;drag=null}
  }
@@ -167,9 +200,10 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
  }
  function locomotion(dt,t){
   const key=(...names)=>names.some(n=>down.has(n))?1:0
-  let forward=key('KeyW','KeyZ')-key('KeyS')-stick.y,side=key('KeyD')-key('KeyA','KeyQ')+stick.x
+  let forward=key('KeyW','KeyZ')-key('KeyS')-stick.y,side=key('KeyD')-key('KeyA')+stick.x
   if(sitting&&(forward||side))sitting=false
-  const speed=(key('ShiftLeft','ShiftRight')?3.9:2.27)*(x>9?.76:1)/Math.max(1,hypot(forward,side))
+  const resistance=x>=9?.8:onPorch(x,z)?.92:1-.081*powderDepth(x,z)
+  const speed=(key('ShiftLeft','ShiftRight')?3.32:1.86)*resistance/Math.max(1,hypot(forward,side))
   yaw+=(key('ArrowRight')-key('ArrowLeft'))*1.6*dt
   pitch=clamp(pitch+(key('ArrowUp')-key('ArrowDown'))*1.18*dt,-1.44,1.41)
   velocityX=blend(velocityX,(sin(yaw)*forward+cos(yaw)*side)*speed,12,dt)
@@ -184,14 +218,21 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
    if(settle<.93){yaw+=offset(-1.67,yaw)*weight;pitch=mix(pitch,.025,weight)}
   }
   settle=blend(settle,sitting?1:0,3.4,dt)
-  const d=hypot(oldX-x,oldZ-z),step=key('ShiftLeft','ShiftRight')?.91:.775
-  travel+=d;stride+=PI*d/step
-  if(travel>step){
-   travel-=step;foot*=-1
-   if(x<9&&!onPorch(x,z)){
-    tracks.add(x+foot*.113*cos(yaw),z+foot*.113*sin(yaw),yaw+foot*.075,foot)
-    audio.play('snow')
-   }else audio.play('wood')
+  const d=sitting?0:hypot(oldX-x,oldZ-z),pace=hypot(velocityX,velocityZ)
+  const step=.68+clamp((pace-1.05)/2.33)*.36+sin(stride*.51)*.019
+  travel+=d/step;stride+=PI*d/step
+  if(travel>=1){
+   travel-=1;foot*=-1
+   const sx=x+foot*.113*cos(yaw)+velocityX*.109,sz=z+foot*.113*sin(yaw)+velocityZ*.109
+   const depth=powderDepth(sx,sz)
+   const rug=abs(sx-11.969)<1.394&&abs(sz+.91)<2
+   const surface=rug?'rug':sx>=9?'wood':onPorch(sx,sz)?'porch':depth<.32?'ice':'snow'
+   const contact={x:sx,z:sz,speed:pace,side:foot,depth,surface,yaw}
+   damp.step(contact,t);audio.step(contact)
+   if(surface==='ice'||surface==='snow'){
+    tracks.add(sx,sz,yaw+foot*.075,foot)
+    spray.step(contact)
+   }
   }
   sway=blend(sway,clamp(d/Math.max(dt,.0001)*.42),8,dt)
   const amount=$('sway').checked?1:0
@@ -229,10 +270,10 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
  }
  function sip(){
   if(!active||beverage!=='held'||sipTime>0)return
-  sipTime=1.44;audio.play('sip')
+  beforeSip=charge;sipTime=1.44;audio.play('sip')
  }
  function interact(){
-  if(!active)return
+  if(!active||spray.holding||drawing!==null||sipTime>0)return
   const id=find()?.[0]
   switch(id){
    case 'door':
@@ -263,7 +304,7 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
     }else if(beverage==='held'){
      beverage='cold';house.root.add(home.mug);mitten.visible=false;home.mug.scale.setScalar(1);home.mug.position.copy(mugRest);home.mug.rotation.set(0,0,0)
      home.mug.traverse(o=>{if(o.isMesh&&o.parent!==mitten)o.castShadow=true})
-     renderer.shadowMap.needsUpdate=true;home.fillCup(0);sipTime=0;audio.play('switch')
+     noticeTime=0;renderer.shadowMap.needsUpdate=true;home.liquid.rotation.set(0,0,0);home.liquid.position.z=0;home.fillCup(0);sipTime=0;audio.play('switch')
     }
     break
   }
@@ -272,7 +313,7 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
   const old=doorProgress
   doorProgress=clamp(doorProgress+(door?1:-1)*dt*1.61)
   home.door.rotation.y=home.doorAngle*ease(doorProgress)
-  if(old!==doorProgress)renderer.shadowMap.needsUpdate=true
+  if(old!==doorProgress){renderer.shadowMap.needsUpdate=true;home.roomLight.shadow.needsUpdate=true}
   yard.lid.rotation.z=blend(yard.lid.rotation.z,mail?1.95:0,8,dt)
   yard.flag.rotation.z=blend(yard.flag.rotation.z,mail?-PI/2:0,8,dt)
   if(cleared)wipe=Math.min(1,wipe+dt*1.03)
@@ -280,10 +321,11 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
   if(beverage==='heating'&&timer>=4.1){beverage='ready';say('The water is ready.',2.9)}
   if(beverage==='pouring'){
    renderer.shadowMap.needsUpdate=true
-   const t=timer/2.23,up=ease(clamp(t*3))*ease(clamp((1-t)*4)),tilt=ease(clamp((t-.12)*5))*ease(clamp((.93-t)*5))
+   const t=timer/2.23,up=ease(clamp((t-.119)*5.3))*ease(clamp((.877-t)*6.2)),tilt=ease(clamp((t-.166)*6.25))*ease(clamp((.843-t)*6.6))
    const fill=ease(clamp((t-.28)/.49))
    home.kettle.position.copy(kettleRest);home.kettle.position.y+=up*.317;home.kettle.position.z+=up*.077
    home.kettle.rotation.x=tilt*.96
+   reachKettle(t,tilt)
    home.fillCup(fill)
    stream.visible=t>.272&&t<.782
    if(stream.visible){
@@ -295,13 +337,29 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
   }
   const held=beverage==='held'
   if(held){
-   if(sipTime>.72&&sipTime-dt<=.72){charge=Math.max(.15,charge-.18);home.fillCup(charge)}
+   const sipping=sipTime>0
    sipTime=Math.max(0,sipTime-dt);lift=blend(lift,1,6,dt)
-   const amount=sin(sipTime*PI/1.44)**2
-   const reach=.52+.17*amount
+   const phase=1-sipTime/1.44
+   const rise=ease(clamp(phase/.37))*ease(clamp((1-phase)/.36))
+   const drink=ease(clamp((phase-.24)/.24))*ease(clamp((.795-phase)/.22))
+   if(sipping)charge=Math.max(.12,beforeSip-.18*ease(clamp((phase-.39)/.25)))
+   // The hand raises the near rim to the lips before pivoting the base away.
+   // In camera space the viewer is on the positive Z side of the cup.
+   const tilt=.056+(.49+.34*(1-beforeSip))*drink
+   const reach=.52+.16*rise,restX=(.199+.006*sin(stride)*sway)*Math.min(1,camera.aspect*.63)
+   const rimY=-.070-.137*cos(tilt),rimZ=-.164-.137*sin(tilt)
    home.mug.scale.setScalar(reach)
-   home.mug.position.set((.199+.006*sin(stride)*sway)*Math.min(1,camera.aspect*.63)*(1-amount),-.283+.004*sin(2*t)+.106*amount-(1-lift)*.3,-.474+.293*amount).multiplyScalar(reach)
-   home.mug.rotation.set(.088-.67*amount,-.13,.038+.022*sin(t))
+   home.mug.position.set(restX*(1-rise),mix(-.283+.004*sin(2*t),rimY,rise)-(1-lift)*.3,mix(-.474,rimZ,rise)).multiplyScalar(reach)
+   home.mug.rotation.set(tilt,-.13*(1-rise),(.038+.022*sin(t))*(1-rise))
+   // Counter-rotate and stretch the surface to fit the tilted ceramic wall.
+   const angle=tilt*.95+.015*sway*sin(stride*2)
+   home.fillCup(charge)
+   const level=home.liquid
+   level.position.y=Math.min(level.position.y,.134-.062*Math.tan(angle))
+   level.position.z=drink*.003
+   level.rotation.x=-angle
+   level.scale.x=.84+.16*clamp((level.position.y-.017)/.109)
+   level.scale.z=level.scale.x/cos(angle)
    if(sitting&&!ending){completion+=dt;if(completion>4){ending=true;say('For a little while, the whole street is still.',5.4)}}
   }
   $('tip').hidden=!held||sitting||timer>8;$('sip').hidden=!held
@@ -312,10 +370,19 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
    walkTime+=dt;noticeTime-=dt
    locomotion(dt,t)
    rituals(dt,t)
-   if(touch&&walkTime>6&&walkTime<6+dt)say('Look for the red door at number 17.')
+   if(x>8.9&&spray.holding){spray.cancel();packInput=null}
+   spray.update(dt,t);damp.update(t)
+   $('pack').hidden=!canPack()&&packInput===null
+   const label=spray.holding?'Release':'Hold ❄'
+   if(touch&&$('pack').textContent!==label)$('pack').textContent=label
+   if(touch&&!hasVisited&&walkTime>6&&walkTime<6+dt)say('Look for the red door at number 17.')
    $('msg').style.opacity=noticeTime>0&&hints?'1':'0'
    guide.style.opacity=walkTime<8?'1':'0'
-   current=find()
+   const frost=canTrace()
+   if(drawing!==null)glass.trace(true)
+   $('drawHint').hidden=touch||!frost
+   $('trace').hidden=!frost&&drawing===null
+   current=spray.holding||drawing!==null?null:find()
    prompt.hidden=!current||!hints||beverage==='pouring'
    if(current){
     $('actionkey').hidden=beverage==='heating'&&current[0]==='kettle'
@@ -327,5 +394,5 @@ export function game({camera,scene,home,yard,tracks,renderer,post,house,world}){
   weather(dt,t,x>9,beverage,active?audio:null)
   audio.update(dt,camera,x>9,door)
  }
- return {update,pose,get wipe(){return wipe},get paused(){return paused},get inside(){return x>9},get state(){return {x,z,yaw,pitch,door,mail,radio,beverage,cleared,sitting,ending,active,tracks:tracks.count,action:current?.[0]}}}
+ return {update,pose,get wipe(){return wipe},get paused(){return paused},get inside(){return x>9},get state(){return {x,z,yaw,pitch,door,mail,radio,beverage,cleared,sitting,ending,active,tracks:tracks.count,holding:spray.holding,drawing:drawing!==null,sipTime,charge,action:current?.[0]}}}
 }

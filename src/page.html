@@ -55,7 +55,14 @@ input{accent-color:#ffdfaf}
 #pad{position:absolute;width:112px;height:112px;bottom:8vh;left:6vw;border:var(--thin);border-radius:50%;background:#1521373d}
 #thumb{width:46px;height:46px;position:absolute;left:32px;top:32px;border-radius:50%;background:#fffd}
 #pause{position:absolute;right:18px;top:18px}
-#sip{position:absolute;right:6vw;bottom:9vh;background:#13223999;border-radius:28px;padding:12px 22px}
+#sip,#pack{position:absolute;right:6vw;bottom:9vh;background:#13223999;border-radius:28px;padding:12px 22px}
+#pack{padding:12px 17px;border:var(--thin);font-size:14px;touch-action:none}
+#trace{position:absolute;right:calc(6vw + 126px);bottom:9vh;background:#132239ba;border-radius:28px;padding:12px 18px;border:var(--thin)}
+#drawHint{padding-left:10px;border-left:1px solid #ffffff4a;font-size:13px;color:#ffe9c6}
+@media(max-width:555px){#drawHint{display:none}#trace{right:6vw;bottom:calc(9vh + 58px)}}
+#pack:active{background:#dddde8cc;color:var(--ink)}
+#guide{max-width:94vw;justify-content:center}
+@media(max-width:620px){#guide{flex-wrap:wrap;width:max-content;gap:7px 13px}}
 #touchUI{display:none}
 [hidden]{display:none!important}
 body.play #title,body.pause #title,body.play .tools,#loading.gone,body.pause #hud{opacity:0;visibility:hidden;pointer-events:none}
@@ -87,11 +94,11 @@ body.touch #tip,body.touch #guide,body.touch #keyguide{display:none}
 </div>
 <div class="layer" id="hud" inert>
  <div id="aim"></div>
- <button id="prompt" hidden><kbd id="actionkey">E</kbd><span id="verb"></span></button>
+ <button id="prompt" hidden><kbd id="actionkey">E</kbd><span id="verb"></span><span id="drawHint" hidden>Hold <kbd>Q</kbd> to draw</span></button>
  <div id="msg" aria-live="polite"></div>
- <div id="guide"><span><kbd>WASD</kbd> Walk</span><span>Mouse to look</span><span><kbd>E</kbd> Interact</span><span><kbd>Esc</kbd> Pause</span></div>
+ <div id="guide"><span><kbd>WASD</kbd> Walk</span><span>Mouse to look</span><span><kbd>E</kbd> Interact</span><span>Hold <kbd>Q</kbd> for snow</span><span><kbd>Esc</kbd> Pause</span></div>
  <div id="tip" hidden><span><kbd>F</kbd> Sip cocoa</span></div>
- <div id="touchUI"><div id="pad"><div id="thumb"></div></div><button class="icon" id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button><button id="sip" hidden>Sip cocoa</button></div>
+ <div id="touchUI"><div id="pad"><div id="thumb"></div></div><button class="icon" id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button><button id="pack" aria-label="Hold to pack a snowball, release to throw" hidden>Hold ❄</button><button id="trace" aria-label="Hold and drag to draw in frost" hidden>Trace</button><button id="sip" hidden>Sip cocoa</button></div>
 </div>
 <div class="layer" id="menu" hidden>
  <section class="panel">
@@ -101,12 +108,15 @@ body.touch #tip,body.touch #guide,body.touch #keyguide{display:none}
   <div id="keyguide">
    <div class="row">Walk · Brisk walk <span class="keys"><kbd>WASD</kbd> <kbd>Shift</kbd></span></div>
    <div class="row">Look around<span>Mouse or arrow keys</span></div>
+   <div class="row">Throw snow · Draw on frost <span class="keys">Hold <kbd>Q</kbd></span></div>
    <div class="row">Interact · Sip cocoa <span class="keys"><kbd>E</kbd><kbd>F</kbd></span></div>
    <div class="row">Hide hints · Pause <span class="keys"><kbd>H</kbd><kbd>Esc</kbd></span></div>
   </div>
   <label class="row">Graphics<select id="quality"><option value="2">Cinematic</option><option value="1">Balanced</option><option value="0">Performance</option></select></label>
   <label class="row">Look sensitivity<input id="sensitivity" type="range" min="30" max="200" value="100"></label>
   <label class="row" hidden id="hdrOption">HDR display<input id="extended" type="checkbox"></label>
+  <label class="row">Snowfall<select id="snowfall"><option value=".38">Light</option><option value="1" selected>Steady</option><option value="1.85">Flurry</option></select></label>
+  <label class="row">Northern lights<input id="aurora" type="checkbox" checked></label>
   <label class="row">Camera sway<input id="sway" type="checkbox" checked></label>
   <div class="actions"><button class="primary" id="resume">Resume</button><button class="secondary" id="clear">Clear footprints</button></div>
  </section>
